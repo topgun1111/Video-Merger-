@@ -204,7 +204,7 @@ public final class MainActivity extends Activity {
   progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);
   progress.setProgressTintList(ColorStateList.valueOf(BLUE));panel.addView(progress,new LinearLayout.LayoutParams(-1,dp(12)));
   jobs.addView(panel);space(jobs,12);
-  LinearLayout row=horizontal();pause=button("Ⅱ  Pause",MergeService::pause);resume=button("▶  Resume",this::launch);
+  LinearLayout row=horizontal();pause=button("Ⅱ  Pause",MergeService::pause);resume=button("▶  Resume",this::resumeSaved);
   weight(row,pause);gap(row,8);weight(row,resume);jobs.addView(row);space(jobs,8);
   row=horizontal();discard=button("Discard saved job",()->new AlertDialog.Builder(this)
     .setMessage("Remove saved temporary files? Source videos are not deleted.").setNegativeButton("Keep",null)
@@ -370,5 +370,27 @@ public final class MainActivity extends Activity {
  }
  void alert(String m){new AlertDialog.Builder(this).setMessage(m).setPositiveButton("OK",null).show();}
  void start(){if(clips.isEmpty()||MergeService.running||MergeService.manifest(this).exists())return;try{int pos=mode.getSelectedItemPosition();String value=crf.getText().toString().trim();Integer q=crf.isEnabled()&&!value.isEmpty()?Integer.valueOf(value):null;if(q!=null&&(q<1||q>51))throw new IllegalArgumentException("CRF must be 1–51");JSONObject j=new JSONObject();j.put("clips",new JSONArray(clips));j.put("mode",pos);j.put("reference",Math.max(0,reference.getSelectedItemPosition()));j.put("cap",caps[cap.getSelectedItemPosition()]);j.put("name",name.getText().toString());j.put("crf",q==null?JSONObject.NULL:q);Runnable save=()->{try{MergeService.write(MergeService.manifest(this),j.toString());launch();}catch(Exception e){alert(e.getMessage());}};if(pos>=1&&pos<=7)new AlertDialog.Builder(this).setTitle("Encoding may reduce quality").setMessage("If direct copying is unavailable in Auto or Clone modes, video will be re-encoded. Explicit CPU/hardware modes always re-encode. Mixed clips may be resized and frame rates normalized. Continue?").setNegativeButton("Cancel",null).setPositiveButton("Merge",(d,w)->save.run()).show();else save.run();}catch(Exception e){alert(e.getMessage());}}
+ // Strict-copy jobs have never created encoded segments. Offer an explicit
+ // alternative without discarding imported originals or silently changing quality.
+ void resumeSaved(){
+  if(MergeService.running||!MergeService.manifest(this).exists())return;
+  try{
+   JSONObject job=MergeService.read(MergeService.manifest(this));
+   if(job.getInt("mode")!=0||job.has("pendingUri")){launch();return;}
+   new AlertDialog.Builder(this).setTitle("Resume strict-copy job")
+    .setMessage("Strict copy does not change compressed video or audio, but rejects incompatible timing. You can retry strict copy, or try Clone source bitrate, which may re-encode using the saved first clip's codec, resolution and target bitrate. Re-encoding can reduce quality and normalize frame timing.")
+    .setNegativeButton("Cancel",null).setNeutralButton("Retry strict",(d,w)->launch())
+    .setPositiveButton("Clone bitrate",(d,w)->{
+     if(MergeService.running)return;
+     try{
+      JSONObject saved=MergeService.read(MergeService.manifest(this));
+      if(saved.getInt("mode")!=0||saved.has("pendingUri"))throw new IllegalStateException("Saved job changed; reopen Resume.");
+      saved.put("mode",2);saved.put("reference",0);saved.put("cap",0);saved.put("crf",JSONObject.NULL);
+      MergeService.write(MergeService.manifest(this),saved.toString());
+      mode.setSelection(2);launch();
+     }catch(Exception e){alert(e.getMessage());}
+    }).show();
+  }catch(Exception e){alert(e.getMessage());}
+ }
  void launch(){if(MergeService.running||!MergeService.manifest(this).exists())return;try{startForegroundService(new Intent(this,MergeService.class));}catch(Exception e){alert(e.getMessage());}}
 }
