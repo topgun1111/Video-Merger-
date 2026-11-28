@@ -15,7 +15,7 @@ for codec in libx264 libx265; do
   if [ "$x" = first ]; then
    last=$(ffprobe -v error -select_streams v:0 -show_packets -show_entries packet=dts -of csv=p=0 first-v.mp4 | tail -1)
    first=$(ffprobe -v error -select_streams v:0 -show_packets -show_entries packet=dts -of csv=p=0 second-v.mp4 | sed -n '1p')
-   dur=$(awk -v d="$dur" -v l="$last" -v f="$first" 'BEGIN{r=(l-f+90)/90000;if(r-d>.05)exit 1;printf "%.9f",r>d?r:d}')
+   dur=$(awk -v d="$dur" -v l="$last" -v f="$first" 'BEGIN{r=(l-f+90)/90000;if(r-d>.05)exit 1;printf "%.9f",(r>d?r:d)}')
   fi
   ffmpeg -v error -y -xerror -copyts -itsoffset 0 -i "$x.mp4" -map 0:a:0 -af aresample=async=1:first_pts=0,apad -t "$dur" -ar 48000 -ac 2 -c:a pcm_f32le "$x-a.wav"
   printf "file '%s-v.mp4'\nduration %s\n" "$x" "$dur" >> video.txt
