@@ -25,7 +25,13 @@ jobs:
           gradle-version: '8.9'
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: bash tests/host-test.sh && bash tests/delta-test.sh
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Set up Android SDK and accept SDK licenses
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+      - run: test -f "$ANDROID_HOME/platforms/android-35/android.jar" && test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
       - run: gradle --no-daemon :app:assembleDebug
       - name: Build and publish signed release
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -39,8 +45,9 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "$KEYSTORE_B64" || -z "$VM_STORE_PASSWORD" || -z "$VM_KEY_ALIAS" || -z "$VM_KEY_PASSWORD" ]]; then
-            echo '::error::Set all four permanent signing secrets before publishing.'
-            exit 1
+            echo '::warning::No signed release published: configure all four permanent signing secrets and rerun the workflow.'
+            echo '### Release skipped: permanent signing secrets are missing' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
           code="$GITHUB_RUN_NUMBER"
           tag="v$code"

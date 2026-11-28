@@ -34,3 +34,7 @@ Run `gh auth login`, then `bash scripts/publish.sh` from this directory. The scr
 ### Update tests
 
 `bash tests/delta-test.sh` tests Python patch generation, corrupted input rejection, Java reconstruction and incorrect size rejection. Synthetic APK test passed (4,315-byte patch for 304,279-byte target). No Android SDK or authenticated CLI was available here, so Android compilation, signed APK installation, GitHub Actions and live release updates have not been verified.
+
+## CI recovery and release prerequisites
+
+The first CI run passed both host test suites but failed at Android SDK installation. The workflow now explicitly provisions SDK 35 and build-tools 35.0.0 with the Android SDK setup action. Missing signing secrets now leave the debug build result intact and visibly skip publication; no debug APK is published as a release. For signing, use `scripts/publish.sh` on an authenticated machine, or configure the four secrets through Settings → Secrets and variables → Actions. Keep the original key offline. A green CI run alone does not mean a release was published; check Releases. Do not publish until the app license, dependency notices and corresponding source for the exact GPL dependency build have been reviewed and made available. Upstream dependency source: https://github.com/ffmpegkit-maintained/ffmpeg/releases .
