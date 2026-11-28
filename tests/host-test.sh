@@ -22,3 +22,4 @@ for mode in 2 3 4 5 8 9; do
  fi
  echo "Host join mode $mode passed"
 done
+bash tests/smart-lossless-test.sh
