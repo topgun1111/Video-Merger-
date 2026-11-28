@@ -36,7 +36,7 @@ public final class MainActivity extends Activity {
  private ProgressBar progress;
  private Spinner mode,reference,cap;
  private EditText name,crf;
- private Button add,start,resume,discard,pause,open;
+ private Button add,start,resume,discard,pause,open,analyze; private boolean analyzing=false;
  private int columns=1,renderGeneration=0;
  private static final class PreviewData {
   final Bitmap bitmap;final String dimensions,bitrate,duration;
@@ -51,7 +51,7 @@ public final class MainActivity extends Activity {
    status.setText(MergeService.message);progress.setProgress(percent);
    progressText.setText(percent+"%");
    pending.setText(active?"Processing your videos":has?"Saved job available · resume reuses completed clips.":"No unfinished job");
-   start.setEnabled(!active&&!has&&!clips.isEmpty());
+   start.setEnabled(!active&&!has&&!analyzing&&!clips.isEmpty());analyze.setEnabled(!active&&!has&&!analyzing&&!clips.isEmpty());
    resume.setEnabled(!active&&has);discard.setEnabled(!active&&has);
    pause.setEnabled(active);open.setEnabled(MergeService.result!=null);
    handler.postDelayed(this,500);
@@ -168,12 +168,13 @@ public final class MainActivity extends Activity {
 
   controls=vertical();card(controls);root.addView(controls);
   section(controls,"2","Quality and output","Choose the merge mode and output settings.");
-  mode=spinner(Quality.MODES);field(controls,"Merge mode",mode);
+  mode=spinner(Quality.MODES);mode.setSelection(Quality.AUTO);field(controls,"Merge mode",mode);
   TextView info=muted("",14);info.setBackground(shape(SOFT,12,0));info.setPadding(dp(12),dp(10),dp(12),dp(10));controls.addView(info);space(controls,12);
   reference=spinner(new String[]{"First clip"});field(controls,"Reference clip for Clone mode",reference);
   cap=spinner(new String[]{"Original size","4K maximum edge","1920 maximum edge","1280 maximum edge","720 maximum edge"});field(controls,"Resolution limit",cap);
   crf=edit("18 suggested · leave empty for auto");crf.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);field(controls,"Optional CRF 1–51 (CPU only)",crf);
   name=edit("Output file name");name.setText("merged");field(controls,"Output file name",name);
+  analyze=button("Analyze automatic output quality",this::analyzeQuality);controls.addView(analyze);space(controls,8);
   controls.addView(muted("Saved to Movies/VideoMerge. Original files remain unchanged.",13));
   mode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
    @Override public void onNothingSelected(AdapterView<?> p){}
@@ -186,9 +187,10 @@ public final class MainActivity extends Activity {
      "CPU H.264, adjustable CRF.","CPU HEVC, adjustable CRF.",
      "Android MediaCodec H.264; device-dependent. No silent CPU fallback.",
      "Android MediaCodec HEVC; device-dependent. No silent CPU fallback.",
-     "FFV1 + float PCM in MKV, no scaling, transformed frame hash verification. Very large files; supported SDR inputs only."};
+     "FFV1 + float PCM in MKV, no scaling, transformed frame hash verification. Very large files; supported SDR inputs only.",
+     "Default: try verified packet copying first; otherwise select the highest measurable source quality, preserve VFR and attempt hardware encoding with CPU fallback."};
     if(pos<0||pos>=descriptions.length)return;
-    info.setText(descriptions[pos]);crf.setEnabled(pos==1||pos==3||pos==4||pos==5);
+    info.setText(descriptions[pos]);crf.setEnabled(pos==1||pos==3||pos==4||pos==5||pos==Quality.AUTO);
     reference.setEnabled(pos==2||pos==3);cap.setEnabled(pos!=0&&pos!=2&&pos!=3&&pos!=8);
     if(!cap.isEnabled())cap.setSelection(0);
    }
@@ -213,7 +215,7 @@ public final class MainActivity extends Activity {
   weight(row,discard);gap(row,8);weight(row,open);jobs.addView(row);space(jobs,14);
   start=styledButton("Merge videos",true,this::start);start.setTextSize(17);start.setMinHeight(dp(56));jobs.addView(start,new LinearLayout.LayoutParams(-1,dp(56)));
   render();
-  if(b!=null){mode.setSelection(b.getInt("mode",0));reference.setSelection(Math.min(b.getInt("reference",0),Math.max(0,clips.size()-1)));
+  if(b!=null){mode.setSelection(b.getInt("mode",Quality.AUTO));reference.setSelection(Math.min(b.getInt("reference",0),Math.max(0,clips.size()-1)));
    cap.setSelection(b.getInt("cap",0));crf.setText(b.getString("crf",""));name.setText(b.getString("name","merged"));}
   handler.post(refresh);
  }
@@ -369,7 +371,22 @@ public final class MainActivity extends Activity {
   setOptions(reference,refs);reference.setSelection(Math.max(0,Math.min(prev,refs.length-1)));
  }
  void alert(String m){new AlertDialog.Builder(this).setMessage(m).setPositiveButton("OK",null).show();}
- void start(){if(clips.isEmpty()||MergeService.running||MergeService.manifest(this).exists())return;try{int pos=mode.getSelectedItemPosition();String value=crf.getText().toString().trim();Integer q=crf.isEnabled()&&!value.isEmpty()?Integer.valueOf(value):null;if(q!=null&&(q<1||q>51))throw new IllegalArgumentException("CRF must be 1–51");JSONObject j=new JSONObject();j.put("clips",new JSONArray(clips));j.put("mode",pos);j.put("reference",Math.max(0,reference.getSelectedItemPosition()));j.put("cap",caps[cap.getSelectedItemPosition()]);j.put("name",name.getText().toString());j.put("crf",q==null?JSONObject.NULL:q);Runnable save=()->{try{MergeService.write(MergeService.manifest(this),j.toString());launch();}catch(Exception e){alert(e.getMessage());}};if(pos>=1&&pos<=7)new AlertDialog.Builder(this).setTitle("Encoding may reduce quality").setMessage("If direct copying is unavailable in Auto or Clone modes, video will be re-encoded. Explicit CPU/hardware modes always re-encode. Mixed clips may be resized and frame rates normalized. Continue?").setNegativeButton("Cancel",null).setPositiveButton("Merge",(d,w)->save.run()).show();else save.run();}catch(Exception e){alert(e.getMessage());}}
+ void analyzeQuality(){
+  if(analyzing||MergeService.running||clips.isEmpty()||MergeService.manifest(this).exists())return;
+  analyzing=true;analyze.setEnabled(false);start.setEnabled(false);
+  ArrayList<JSONObject> snapshot=new ArrayList<>();try{for(JSONObject c:clips)snapshot.add(new JSONObject(c.toString()));}catch(Exception e){analyzing=false;alert(e.getMessage());return;}
+  int limit=caps[cap.getSelectedItemPosition()];String value=crf.getText().toString().trim();Integer override=null;try{if(!value.isEmpty()&&crf.isEnabled())override=Integer.valueOf(value);}catch(Exception e){analyzing=false;alert("Invalid CRF");return;}final Integer selectedCrf=override;
+  analyze.setText("Analyzing clips…");
+  previews.submit(()->{try{
+   ArrayList<Quality.Video> videos=new ArrayList<>();ArrayList<Integer> rotations=new ArrayList<>();
+   for(JSONObject c:snapshot){String path=com.arthenica.ffmpegkit.FFmpegKitConfig.getSafParameterForRead(this,Uri.parse(c.getString("uri")));videos.add(MergeService.video(MergeService.probe(path)));rotations.add(c.getInt("rotation"));}
+   Quality.Plan plan=Quality.plan(videos,rotations,Quality.AUTO,0,limit,selectedCrf,false);
+   String detail=Quality.summary(plan,videos)+"\n\nReference: "+snapshot.get(plan.reference).optString("name")+"\n\nEncoding estimate only. Verified packet copy may produce a different size and does not change the original video bitrate. Hardware support is tested at runtime.";
+   runOnUiThread(()->{if(!isDestroyed())alert(detail);});
+  }catch(Exception e){runOnUiThread(()->{if(!isDestroyed())alert("Automatic quality analysis: "+e.getMessage());});}
+  finally{runOnUiThread(()->{analyzing=false;if(!isDestroyed())analyze.setText("Analyze automatic output quality");});}});
+ }
+ void start(){if(clips.isEmpty()||MergeService.running||MergeService.manifest(this).exists())return;try{int pos=mode.getSelectedItemPosition();String value=crf.getText().toString().trim();Integer q=crf.isEnabled()&&!value.isEmpty()?Integer.valueOf(value):null;if(q!=null&&(q<1||q>51))throw new IllegalArgumentException("CRF must be 1–51");JSONObject j=new JSONObject();j.put("clips",new JSONArray(clips));j.put("mode",pos);j.put("reference",Math.max(0,reference.getSelectedItemPosition()));j.put("cap",caps[cap.getSelectedItemPosition()]);j.put("name",name.getText().toString());j.put("crf",q==null?JSONObject.NULL:q);Runnable save=()->{try{MergeService.write(MergeService.manifest(this),j.toString());launch();}catch(Exception e){alert(e.getMessage());}};if(pos==Quality.AUTO)new AlertDialog.Builder(this).setTitle("Automatic highest quality").setMessage("First try verified packet copy. If incompatible, video may be re-encoded using the highest measurable source quality. Hardware may fall back to CPU. Analyze quality to see estimated output settings.").setNegativeButton("Cancel",null).setPositiveButton("Merge",(d,w)->save.run()).show();else if(pos>=1&&pos<=7)new AlertDialog.Builder(this).setTitle("Encoding may reduce quality").setMessage("If direct copying is unavailable in Auto or Clone modes, video will be re-encoded. Explicit CPU/hardware modes always re-encode. Mixed clips may be resized and frame rates normalized. Continue?").setNegativeButton("Cancel",null).setPositiveButton("Merge",(d,w)->save.run()).show();else save.run();}catch(Exception e){alert(e.getMessage());}}
  // Strict-copy jobs have never created encoded segments. Offer an explicit
  // alternative without discarding imported originals or silently changing quality.
  void resumeSaved(){
