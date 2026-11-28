@@ -1,0 +1,67 @@
+name: Android CI and release
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: bash tests/host-test.sh && bash tests/delta-test.sh
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: gradle --no-daemon :app:assembleDebug
+      - name: Build and publish signed release
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEYSTORE_B64: ${{ secrets.VM_KEYSTORE_B64 }}
+          VM_STORE_PASSWORD: ${{ secrets.VM_STORE_PASSWORD }}
+          VM_KEY_PASSWORD: ${{ secrets.VM_KEY_PASSWORD }}
+          VM_KEY_ALIAS: ${{ secrets.VM_KEY_ALIAS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_B64" || -z "$VM_STORE_PASSWORD" || -z "$VM_KEY_ALIAS" || -z "$VM_KEY_PASSWORD" ]]; then
+            echo '::error::Set all four permanent signing secrets before publishing.'
+            exit 1
+          fi
+          code="$GITHUB_RUN_NUMBER"
+          tag="v$code"
+          version="1.0.$code+${GITHUB_SHA:0:7}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite an immutable update.'
+            exit 1
+          fi
+          export VM_KEYSTORE="$RUNNER_TEMP/videomerge-release.p12"
+          trap 'rm -f "$VM_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$VM_KEYSTORE"
+          chmod 600 "$VM_KEYSTORE"
+          gradle --no-daemon :app:assembleRelease -PreleaseCode="$code" -PreleaseName="$version"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/VideoMerge.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/VideoMerge.apk
+          if gh release view --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            mkdir -p "$RUNNER_TEMP/previous"
+            gh release download --repo "$GITHUB_REPOSITORY" --pattern VideoMerge.apk --dir "$RUNNER_TEMP/previous"
+            signer() { "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$1" | grep 'certificate SHA-256 digest:'; }
+            [[ "$(signer "$RUNNER_TEMP/previous/VideoMerge.apk")" = "$(signer dist/VideoMerge.apk)" ]] || { echo 'Signing certificate changed; refusing incompatible update.'; exit 1; }
+          fi
+          python3 scripts/release.py "$GITHUB_REPOSITORY" "$tag" "$code" "$version" dist/VideoMerge.apk
+          gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "VideoMerge $version" --generate-notes --latest

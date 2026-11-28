@@ -1,0 +1,11 @@
+Host FFmpeg encode mode 2 passed
+Host FFmpeg encode mode 3 passed
+Host FFmpeg encode mode 4 passed
+Host FFmpeg encode mode 5 passed
+Host FFmpeg encode mode 8 passed
+Quality planner checks passed
+Host join mode 2 passed
+Host join mode 3 passed
+Host join mode 4 passed
+Host join mode 5 passed
+Host join mode 8 passed
