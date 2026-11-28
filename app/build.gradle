@@ -1,11 +1,16 @@
 plugins { id 'com.android.application' }
+def resolvedVersionCode = (providers.gradleProperty('releaseCode').getOrElse('1')).toInteger()
+def resolvedVersionName = providers.gradleProperty('releaseName').getOrElse('1.0.0-local')
+if (resolvedVersionCode < 1 || resolvedVersionCode > 2100000000) {
+ throw new GradleException('releaseCode must be between 1 and 2100000000')
+}
 android {
  namespace 'com.videomerge.android'
  compileSdk 35
  defaultConfig {
   applicationId 'com.videomerge.android'; minSdk 29; targetSdk 35
-  versionCode (project.findProperty('releaseCode') ?: '1').toInteger()
-  versionName (project.findProperty('releaseName') ?: '1.0.0-local').toString()
+  versionCode = resolvedVersionCode
+  versionName = resolvedVersionName
  }
  buildFeatures { buildConfig true }
  signingConfigs {
