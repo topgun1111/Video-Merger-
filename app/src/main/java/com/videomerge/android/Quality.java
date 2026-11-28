@@ -2,8 +2,8 @@ package com.videomerge.android;
 import java.util.*;
 /** Pure command planner; no Android dependencies. */
 public final class Quality {
- public static final String[] MODES={"Strict packet copy", "Smart / Auto", "Clone source bitrate", "Clone source CRF", "CPU H.264", "CPU HEVC", "Hardware H.264", "Hardware HEVC", "True lossless FFV1", "Auto — Highest Source Quality"};
- public static final int AUTO=9;
+ public static final String[] MODES={"Strict packet copy", "Smart / Auto", "Clone source bitrate", "Clone source CRF", "CPU H.264", "CPU HEVC", "Hardware H.264", "Hardware HEVC", "True lossless FFV1", "Auto — Highest Source Quality", "Smart Lossless Merge"};
+ public static final int AUTO=9, SMART_LOSSLESS=10;
  public static final class Video {
   public String codec="h264",pix="yuv420p",fps="30/1",audioCodec="",transfer="",colorSpace="",primaries="",range="",sar="1:1",fieldOrder="progressive";
   public int width,height,rotation,channels,audioRate; public long bitrate,audioBitrate; public double duration; public boolean extra; public Integer crf;
@@ -16,6 +16,7 @@ public final class Quality {
  public static Plan plan(List<Video> v,List<Integer> rotations,int mode,int ref,int cap,Integer override,boolean hardwareFallback){
   if(v.isEmpty()||v.size()!=rotations.size()||ref<0||ref>=v.size()||mode<0||mode>=MODES.length||cap<0)throw new IllegalArgumentException("Invalid selection");
   if(override!=null&&(override<1||override>51))throw new IllegalArgumentException("CRF must be 1–51");
+  if(mode==SMART_LOSSLESS)throw new IllegalArgumentException("Smart lossless does not encode video");
   if(mode==AUTO)return highest(v,rotations,cap,override,hardwareFallback);
   Plan p=new Plan();p.mode=mode;p.reference=ref;Video r=v.get(ref); boolean clone=mode==2||mode==3; boolean loss=mode==8;
   if(r.width<2||r.height<2||r.duration<=0)throw new IllegalArgumentException("Invalid source metadata");
