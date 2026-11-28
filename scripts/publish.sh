@@ -14,6 +14,14 @@ read -r -p 'Have you reviewed GPL FFmpeg dependency redistribution/source obliga
 umask 077
 keydir="$HOME/.videomerge-signing"; mkdir -p "$keydir"
 key="$keydir/release.p12"; passfile="$keydir/password"
+lock="$keydir/.setup-lock"
+mkdir "$lock" || { echo "Signing setup is locked; ensure no other setup is running before removing $lock." >&2; exit 1; }
+tmp=""
+cleanup() {
+  if [[ -n "$tmp" ]]; then rm -rf -- "$tmp"; fi
+  rmdir -- "$lock"
+}
+trap cleanup EXIT
 if [[ ! -e "$key" ]]; then
   if [[ ! -e "$passfile" ]]; then
     openssl rand -hex 32 > "$passfile"
@@ -21,16 +29,16 @@ if [[ ! -e "$key" ]]; then
   [[ -f "$passfile" && -s "$passfile" ]] || { echo 'Invalid password backup; recover before continuing.'; exit 1; }
   VM_PASS=$(cat "$passfile"); export VM_PASS
   tmp=$(mktemp -d "$keydir/.generate.XXXXXX")
-  trap 'rm -rf -- "$tmp"' EXIT
   openssl req -x509 -newkey rsa:3072 -nodes -sha256 -days 10000 \
     -subj '/CN=VideoMerge Android' -keyout "$tmp/key.pem" -out "$tmp/cert.pem"
   openssl pkcs12 -export -inkey "$tmp/key.pem" -in "$tmp/cert.pem" \
     -name videomerge -out "$tmp/release.p12" -passout env:VM_PASS
   openssl pkcs12 -in "$tmp/release.p12" -passin env:VM_PASS -noout
-  # Never replace a key that appeared during setup.
-  ln "$tmp/release.p12" "$key"
+  # Android may prohibit hard links. Move within the same filesystem, without replacement.
+  mv -n -- "$tmp/release.p12" "$key"
+  [[ ! -e "$tmp/release.p12" && -f "$key" ]] || { echo "Signing key already exists; refusing to overwrite." >&2; exit 1; }
   rm -rf -- "$tmp"
-  trap - EXIT
+  tmp=""
 else
   [[ -f "$key" && -f "$passfile" && -s "$passfile" ]] || { echo 'Incomplete local signing backup; recover before continuing.'; exit 1; }
   VM_PASS=$(cat "$passfile"); export VM_PASS
