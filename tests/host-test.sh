@@ -5,7 +5,7 @@ work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=160x90:rate=25 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 1 -c:v libx264 -c:a aac -ac 2 "$work/av.mp4"
 javac -d "$work" app/src/main/java/com/videomerge/android/Quality.java tests/QualityTest.java
 java -cp "$work" com.videomerge.android.QualityTest "$work"
-for mode in 2 3 4 5 8; do
+for mode in 2 3 4 5 8 9; do
  printf "file '%s'\nfile '%s'\n" "$work/mode$mode.mkv" "$work/mode$mode.mkv" > "$work/list.txt"
  if [ "$mode" = 8 ]; then
   ffmpeg -hide_banner -loglevel error -xerror -y -f concat -safe 0 -auto_convert 0 -i "$work/list.txt" -map 0 -c copy "$work/out.mkv"
@@ -22,3 +22,4 @@ for mode in 2 3 4 5 8; do
  fi
  echo "Host join mode $mode passed"
 done
+bash tests/smart-lossless-test.sh
